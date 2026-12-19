@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Streeplijst</title>
+<meta name="claude:search" content="Digitale bierstreeplijst voor een studentenhuis met 16 bewoners. Tik op je naam en kies pils, fustbier van de tap of een speciaalbier. Overzicht met totalen en bedragen per persoon, export en reset voor het verrekenen. Werkt als tablet-app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#e9edf0;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#cdd5dc;--acc:#b97a0b;--onacc:#fff;--bad:#b3261e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111a22;--card:#1b2631;--ink:#e8eef3;--mute:#93a3b1;--line:#2c3a47;--acc:#e3a72a;--onacc:#1a1200;--bad:#ff8a80}}
+:root[data-theme="dark"]{--bg:#111a22;--card:#1b2631;--ink:#e8eef3;--mute:#93a3b1;--line:#2c3a47;--acc:#e3a72a;--onacc:#1a1200;--bad:#ff8a80}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Avenir Next","Segoe UI",Roboto,sans-serif;font-size:18px;display:flex;flex-direction:column}
+nav{display:flex;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+nav button{flex:1;padding:14px;font-size:1.05rem;font-weight:600;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px}
+nav button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+main{flex:1;overflow:auto;padding:12px}
+button{font:inherit;color:inherit;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}}
+.tile{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:18px 8px;min-height:92px;font-size:1.25rem;font-weight:700;text-align:center}
+.tile small{display:block;margin-top:6px;font-weight:500;color:var(--mute);font-size:.85rem}
+.tile:active{border-color:var(--acc)}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.panel{background:var(--card);width:100%;max-width:720px;border-radius:16px 16px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
+.panel h2{margin:0 0 12px;font-size:1.3rem}
+.drinks{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.drinks button,.btn{padding:18px 10px;border-radius:12px;border:2px solid var(--acc);background:transparent;font-weight:700;font-size:1.1rem}
+.btn.fill{background:var(--acc);color:var(--onacc)}
+.btn.danger{border-color:var(--bad);color:var(--bad)}
+.btn.small{padding:8px 12px;font-size:.9rem;border-radius:8px}
+.cancel{margin-top:12px;width:100%;border:0;background:none;color:var(--mute);padding:12px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;display:none;gap:14px;align-items:center;z-index:9}
+#toast button{background:none;border:0;color:var(--acc);font-weight:700;font-size:1rem}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:700}
+h3{margin:22px 0 8px}
+.row{display:flex;gap:8px;align-items:center;margin:6px 0}
+input{font:inherit;padding:10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.row input{flex:1}
+.row input.p{flex:0 0 100px}
+textarea{width:100%;height:150px;font:14px monospace;background:var(--bg);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+.mute{color:var(--mute)}
+.log div{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.pin{display:flex;flex-direction:column;gap:12px;max-width:320px;margin:40px auto}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<div id="toast"></div>
+<div id="modal"></div>
+<script>
+const KEY='streeplijst-v1';
+const nl=n=>n.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const def=()=>({names:Array.from({length:16},(_,i)=>'Persoon '+(i+1)),
+ drinks:[{id:'d1',name:'Pils',price:1},{id:'d2',name:'Fust (tap)',price:0.8},{id:'d3',name:'Speciaalbier 1',price:1.5},{id:'d4',name:'Speciaalbier 2',price:2}],
+ log:[],pin:'1234',since:Date.now()});
+let S=def(),tab='streep',unlocked=false,storageOk=true;
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(def(),JSON.parse(r))}catch(e){storageOk=false}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOk=false}}
+const counts=()=>{const c=S.names.map(()=>({}));S.log.forEach(l=>{if(c[l.p])c[l.p][l.d]=(c[l.p][l.d]||0)+1});return c};
+const dPrice=id=>(S.drinks.find(d=>d.id===id)||{price:0}).price;
+const dName=id=>(S.drinks.find(d=>d.id===id)||{name:'(verwijderd)'}).name;
+const total=c=>Object.entries(c).reduce((a,[d,n])=>a+n*dPrice(d),0);
+const sum=c=>Object.values(c).reduce((a,b)=>a+b,0);
+
+function nav(){
+ document.getElementById('nav').innerHTML=[['streep','Streep'],['over','Overzicht'],['beheer','Beheer']]
+ .map(([k,t])=>`<button class="${tab===k?'on':''}" data-t="${k}">${t}</button>`).join('');
+ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;if(tab!=='beheer')unlocked=false;render()});
+}
+function render(){nav();const m=document.getElementById('main');
+ if(tab==='streep')streep(m);else if(tab==='over')over(m);else beheer(m)}
+
+function streep(m){const c=counts();
+ m.innerHTML=(storageOk?'':'<p class="mute">Opslaan lukt niet in deze browser: streepjes blijven niet bewaard.</p>')+
+ '<div class="grid">'+S.names.map((n,i)=>`<button class="tile" data-p="${i}">${esc(n)}<small>${sum(c[i])} gestreept</small></button>`).join('')+'</div>';
+ m.querySelectorAll('.tile').forEach(b=>b.onclick=()=>pick(+b.dataset.p));
+}
+function pick(p){
+ const mo=document.getElementById('modal');
+ mo.innerHTML=`<div class="sheet"><div class="panel"><h2>${esc(S.names[p])}: wat drink je?</h2><div class="drinks">${S.drinks.filter(d=>d.active!==false).map(d=>`<button data-d="${d.id}">${esc(d.name)}${d.price?`<br><span class="mute">${nl(d.price)}</span>`:''}</button>`).join('')}</div><button class="cancel">Annuleren</button></div></div>`;
+ mo.querySelector('.cancel').onclick=()=>mo.innerHTML='';
+ mo.querySelector('.sheet').onclick=e=>{if(e.target.classList.contains('sheet'))mo.innerHTML=''};
+ mo.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{
+  const e={t:Date.now(),p,d:b.dataset.d};S.log.push(e);save();mo.innerHTML='';render();
+  toast(`${esc(S.names[p])}: ${esc(dName(e.d))} gestreept`,()=>{const i=S.log.lastIndexOf(e);if(i>-1)S.log.splice(i,1);save();render()});
+ });
+}
+let tt;
+function toast(msg,undo){const t=document.getElementById('toast');t.style.display='flex';
+ t.innerHTML=`<span>${msg}</span><button>Ongedaan maken</button>`;
+ t.querySelector('button').onclick=()=>{undo();t.style.display='none'};
+ clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',6000)}
+
+function over(m){const c=counts();
+ const th=S.drinks.map(d=>`<th>${esc(d.name)}${d.active===false?' (inactief)':''}</th>`).join('');
+ const rows=S.names.map((n,i)=>`<tr><td>${esc(n)}</td>${S.drinks.map(d=>`<td>${c[i][d.id]||0}</td>`).join('')}<td>${nl(total(c[i]))}</td></tr>`).join('');
+ const tot=S.drinks.map(d=>c.reduce((a,x)=>a+(x[d.id]||0),0));
+ const all=c.reduce((a,x)=>a+total(x),0);
+ const since=new Date(S.since).toLocaleDateString('nl-NL',{day:'numeric',month:'long',year:'numeric'});
+ m.innerHTML=`<p class="mute">Geteld sinds ${since}.</p><div class="wrap"><table><thead><tr><th>Naam</th>${th}<th>Bedrag</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td>Totaal</td>${tot.map(n=>`<td>${n}</td>`).join('')}<td>${nl(all)}</td></tr></tfoot></table></div>
+ <h3>Laatste streepjes</h3><div class="log">${S.log.slice(-15).reverse().map(l=>`<div><span>${new Date(l.t).toLocaleString('nl-NL',{weekday:'short',hour:'2-digit',minute:'2-digit'})} · ${esc(S.names[l.p]||'?')} · ${esc(dName(l.d))}</span><button class="btn small danger" data-t="${l.t}">Verwijder</button></div>`).join('')||'<p class="mute">Nog niets gestreept.</p>'}</div>`;
+ m.querySelectorAll('.log button').forEach(b=>b.onclick=()=>{const i=S.log.findIndex(l=>l.t==b.dataset.t);if(i>-1){S.log.splice(i,1);save();render()}});
+}
+
+function beheer(m){
+ if(!unlocked){
+  m.innerHTML=`<div class="pin"><h2>Beheer</h2><input id="pin" type="password" inputmode="numeric" placeholder="Pincode"><button class="btn fill" id="ok">Openen</button><p class="mute" id="err"></p></div>`;
+  const go=()=>{if(document.getElementById('pin').value===S.pin){unlocked=true;render()}else document.getElementById('err').textContent='Pincode klopt niet.'};
+  document.getElementById('ok').onclick=go;document.getElementById('pin').onkeydown=e=>{if(e.key==='Enter')go()};return}
+ m.innerHTML=`<h3 style="margin-top:0">Namen</h3>${S.names.map((n,i)=>`<div class="row"><input data-n="${i}" value="${esc(n)}"></div>`).join('')}
+ <h3>Drankjes en prijzen</h3><p class="mute">Zet een leeg fust op inactief: je kunt dan niet meer strepen, maar de streepjes blijven staan. Met Weg verdwijnt ook de naam uit het overzicht.</p>${S.drinks.map((d,i)=>`<div class="row"><input data-dn="${i}" value="${esc(d.name)}"><input class="p" data-dp="${i}" inputmode="decimal" value="${String(d.price).replace('.',',')}"><button class="btn small" data-da="${i}">${d.active===false?'Inactief':'Actief'}</button><button class="btn small danger" data-dx="${i}">Weg</button></div>`).join('')}
+ <button class="btn small" id="add">Drankje toevoegen</button>
+ <h3>Verrekenen</h3><p class="mute">Kopieer eerst de lijst (open in Excel of Sheets), reken af en reset daarna.</p>
+ <button class="btn fill" id="exp">Lijst tonen en kopiëren</button><div id="expo"></div>
+ <h3>Pincode</h3><div class="row"><input id="np" inputmode="numeric" placeholder="Nieuwe pincode"><button class="btn small" id="sp">Opslaan</button></div>
+ <h3>Reset</h3><button class="btn danger" id="reset">Alle streepjes wissen</button><div style="height:40px"></div>`;
+ m.querySelectorAll('[data-n]').forEach(i=>i.onchange=()=>{S.names[+i.dataset.n]=i.value||'Persoon '+(+i.dataset.n+1);save()});
+ m.querySelectorAll('[data-dn]').forEach(i=>i.onchange=()=>{S.drinks[+i.dataset.dn].name=i.value||'Drankje';save()});
+ m.querySelectorAll('[data-dp]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value.replace(',','.'));S.drinks[+i.dataset.dp].price=isNaN(v)?0:v;save()});
+ m.querySelectorAll('[data-dx]').forEach(b=>b.onclick=()=>{if(S.drinks.length>1){S.drinks.splice(+b.dataset.dx,1);save();render()}});
+ m.querySelectorAll('[data-da]').forEach(b=>b.onclick=()=>{const d=S.drinks[+b.dataset.da];d.active=d.active===false;save();render()});
+ document.getElementById('add').onclick=()=>{S.drinks.push({id:'d'+Date.now(),name:'Nieuw drankje',price:1});save();render()};
+ document.getElementById('sp').onclick=()=>{const v=document.getElementById('np').value.trim();if(v){S.pin=v;save();document.getElementById('np').value='';document.getElementById('np').placeholder='Pincode gewijzigd'}};
+ document.getElementById('exp').onclick=()=>{const c=counts();
+  const csv=['Naam;'+S.drinks.map(d=>d.name).join(';')+';Bedrag'].concat(S.names.map((n,i)=>n+';'+S.drinks.map(d=>c[i][d.id]||0).join(';')+';'+total(c[i]).toFixed(2).replace('.',','))).join('\n');
+  const e=document.getElementById('expo');e.innerHTML='<textarea readonly></textarea>';const ta=e.firstChild;ta.value=csv;ta.select();
+  try{navigator.clipboard.writeText(csv)}catch(x){}};
+ document.getElementById('reset').onclick=()=>{const mo=document.getElementById('modal');
+  mo.innerHTML=`<div class="sheet"><div class="panel"><h2>Alles wissen?</h2><p>Alle streepjes gaan weg. Heb je de lijst al gekopieerd?</p><div class="drinks"><button id="no">Nee, terug</button><button class="danger" id="yes" style="border-color:var(--bad);color:var(--bad)">Ja, wis alles</button></div></div></div>`;
+  document.getElementById('no').onclick=()=>mo.innerHTML='';
+  document.getElementById('yes').onclick=()=>{S.log=[];S.since=Date.now();save();mo.innerHTML='';render()}};
+}
+render();
+</script>
+</body>
+</html>
