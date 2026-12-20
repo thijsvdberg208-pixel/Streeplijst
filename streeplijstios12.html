@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Streeplijst</title>
+<meta name="claude:search" content="Digitale bierstreeplijst voor een studentenhuis met 16 bewoners. Tik op je naam en kies pils, fustbier van de tap of een speciaalbier. Overzicht met totalen en bedragen per persoon, export en reset voor het verrekenen. Werkt als tablet-app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Streeplijst">
+<style>
+:root{--bg:#0f3d24;--card:#17492f;--ink:#f3ede0;--mute:#a9c4b2;--line:#2f6a47;--acc:#f5b13d;--onacc:#0f3d24;--bad:#ff9b8f;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Avenir Next","Segoe UI",Roboto,sans-serif;font-size:18px;display:flex;flex-direction:column}
+nav{display:flex;padding:10px 8px;border-bottom:1px solid var(--line)}
+nav button{flex:1;margin:0 4px;padding:14px;font-size:1.05rem;font-weight:600;border:2px solid var(--acc);background:transparent;color:var(--acc);border-radius:10px}
+nav button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+main{flex:1;overflow:auto;padding:12px}
+button{font:inherit;color:inherit;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);grid-gap:10px;gap:10px}main.full{display:flex;flex-direction:column}main.full .grid{flex:1;min-height:0;grid-template-rows:repeat(4,1fr)}.gbar{display:flex;margin-bottom:10px}.gbar .btn{margin-right:8px;padding:12px 16px}.gbar #gdo{flex:1}.gsel{display:grid;grid-template-columns:repeat(4,1fr);grid-gap:8px;gap:8px}.gsel button{padding:12px 4px;border-radius:10px;border:2px solid var(--acc);background:transparent;color:var(--acc);font-weight:700}.gsel button.on{background:var(--acc);color:var(--onacc)}
+@media (max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}main.full .grid{grid-template-rows:repeat(8,1fr)}}
+.tile{background:var(--acc);color:var(--onacc);border:0;border-radius:14px;padding:4px 8px;font-size:calc(16px + 1.4vmin);font-weight:700;text-align:center}
+.tile small{display:block;margin-top:6px;font-weight:500;color:inherit;opacity:.7;font-size:.65em}
+.tile:active{opacity:.7}
+.sheet{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.panel{background:var(--card);width:100%;max-width:720px;border-radius:16px 16px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px))}
+.panel h2{margin:0 0 12px;font-size:1.3rem}
+.drinks{display:grid;grid-template-columns:repeat(2,1fr);grid-gap:10px;gap:10px}
+.drinks button,.btn{padding:18px 10px;border-radius:12px;border:2px solid var(--acc);background:var(--acc);color:var(--onacc);font-weight:700;font-size:1.1rem}.drinks button .mute{color:inherit;opacity:.7}
+.btn.fill{background:var(--acc);color:var(--onacc)}
+.btn.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
+.btn.small{padding:8px 12px;font-size:.9rem;border-radius:8px}
+.cancel{margin-top:12px;width:100%;border:0;background:none;color:var(--mute);padding:12px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--acc);color:var(--onacc);padding:12px 16px;border-radius:12px;display:none;align-items:center;z-index:9}
+#toast button{margin-left:14px;background:none;border:0;color:var(--onacc);text-decoration:underline;font-weight:700;font-size:1rem}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);border-radius:10px}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:700}
+h3{margin:22px 0 8px}
+.row{display:flex;align-items:center;margin:6px 0}.row>*{margin-right:8px}.row>*:last-child{margin-right:0}
+input{font:inherit;padding:10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.row input{flex:1}
+.row input.p{flex:0 0 100px}
+textarea{width:100%;height:150px;font:14px monospace;background:var(--bg);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+.mute{color:var(--mute)}
+.log div{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.pin>*{display:block;width:100%;margin-bottom:12px}.pin{display:flex;flex-direction:column;max-width:320px;margin:40px auto}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<div id="toast"></div>
+<div id="modal"></div>
+<script>
+const KEY='streeplijst-v1';
+const nl=n=>n.toLocaleString('nl-NL',{style:'currency',currency:'EUR'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const def=()=>({names:Array.from({length:16},(_,i)=>'Persoon '+(i+1)),
+ drinks:[{id:'d1',name:'Pils',price:1},{id:'d2',name:'Fust (tap)',price:0.8},{id:'d3',name:'Speciaalbier 1',price:1.5},{id:'d4',name:'Speciaalbier 2',price:2}],
+ log:[],pin:'1234',since:Date.now()});
+let S=def(),tab='streep',unlocked=false,storageOk=true;
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(def(),JSON.parse(r))}catch(e){storageOk=false}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){storageOk=false}}
+const counts=()=>{const c=S.names.map(()=>({}));S.log.forEach(l=>{if(c[l.p])c[l.p][l.d]=(c[l.p][l.d]||0)+(l.f||1)});return c};
+const dPrice=id=>(S.drinks.find(d=>d.id===id)||{price:0}).price;
+const dName=id=>(S.drinks.find(d=>d.id===id)||{name:'(verwijderd)'}).name;
+const total=c=>Object.entries(c).reduce((a,[d,n])=>a+n*dPrice(d),0);
+const sum=c=>Object.values(c).reduce((a,b)=>a+b,0);
+const fn=n=>String(Math.round(n*100)/100).replace('.',',');
+
+function nav(){
+ document.getElementById('nav').innerHTML=[['streep','Streep'],['over','Overzicht'],['beheer','Beheer']]
+ .map(([k,t])=>`<button class="${tab===k?'on':''}" data-t="${k}">${t}</button>`).join('');
+ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;if(tab!=='beheer')unlocked=false;render()});
+}
+function render(){nav();const m=document.getElementById('main');
+ m.className=tab==='streep'?'full':'';if(tab==='streep')streep(m);else if(tab==='over')over(m);else beheer(m)}
+
+function streep(m){const c=counts();
+ m.innerHTML=(storageOk?'':'<p class="mute">Opslaan lukt niet in deze browser: streepjes blijven niet bewaard.</p>')+
+ groupBar()+'<div class="grid">'+S.names.map((n,i)=>`<button class="tile" data-p="${i}">${esc(n)}<small>${fn(sum(c[i]))} gestreept</small></button>`).join('')+'</div>';
+ m.querySelectorAll('.tile').forEach(b=>b.onclick=()=>pick(+b.dataset.p));
+ document.getElementById('gset').onclick=groupSetup;
+ var gd=document.getElementById('gdo');if(gd)gd.onclick=groupDo;
+ var ge=document.getElementById('gend');if(ge)ge.onclick=function(){S.group=[];save();render()};
+}
+function groupBar(){var g=S.group||[];
+ return '<div class="gbar"><button class="btn small" id="gset">'+(g.length?'Groep wijzigen':'Groep maken')+'</button>'+(g.length?'<button class="btn fill" id="gdo">Groep strepen ('+g.length+' pers.)</button><button class="btn small" id="gend">Groep stoppen</button>':'')+'</div>'}
+function groupSetup(){var mo=document.getElementById('modal');var sel=(S.group||[]).slice();
+ var draw=function(){mo.innerHTML='<div class="sheet"><div class="panel"><h2>Wie zit er in de groep?</h2><div class="gsel">'+S.names.map(function(n,i){return '<button data-i="'+i+'" class="'+(sel.indexOf(i)>-1?'on':'')+'">'+esc(n)+'</button>'}).join('')+'</div><div class="drinks" style="margin-top:12px"><button id="gc">Annuleren</button><button id="gs">Opslaan ('+sel.length+')</button></div></div></div>';
+  mo.querySelectorAll('.gsel button').forEach(function(b){b.onclick=function(){var i=+b.dataset.i,k=sel.indexOf(i);if(k>-1)sel.splice(k,1);else sel.push(i);draw()}});
+  document.getElementById('gc').onclick=function(){mo.innerHTML=''};
+  document.getElementById('gs').onclick=function(){S.group=sel.sort(function(a,b){return a-b});save();mo.innerHTML='';render()}};
+ draw()}
+function groupDo(){var mo=document.getElementById('modal'),g=S.group||[],n=g.length;if(!n)return;
+ mo.innerHTML='<div class="sheet"><div class="panel"><h2>Groep ('+n+' personen): wat is er gestreept?</h2><div class="drinks">'+S.drinks.filter(function(d){return d.active!==false}).map(function(d){return '<button data-d="'+d.id+'">'+esc(d.name)+(d.price?'<br><span class="mute">'+nl(d.price)+' ('+nl(d.price/n)+' p.p.)</span>':'')+'</button>'}).join('')+'</div><button class="cancel">Annuleren</button></div></div>';
+ mo.querySelector('.cancel').onclick=function(){mo.innerHTML=''};
+ mo.querySelectorAll('[data-d]').forEach(function(b){b.onclick=function(){var t=Date.now(),id=b.dataset.d;
+  g.forEach(function(p){S.log.push({t:t,p:p,d:id,f:1/n,g:t,n:n})});save();mo.innerHTML='';render();
+  toast('Groep: '+esc(dName(id))+' verdeeld over '+n+' personen',function(){S.log=S.log.filter(function(l){return l.g!==t});save();render()})}})}
+function logRows(){var seen={},r=[];S.log.slice().reverse().forEach(function(l){var k=l.g||l.t;if(!seen[k]){seen[k]=1;r.push(l)}});return r.slice(0,15)}
+function pick(p){
+ const mo=document.getElementById('modal');
+ mo.innerHTML=`<div class="sheet"><div class="panel"><h2>${esc(S.names[p])}: wat drink je?</h2><div class="drinks">${S.drinks.filter(d=>d.active!==false).map(d=>`<button data-d="${d.id}">${esc(d.name)}${d.price?`<br><span class="mute">${nl(d.price)}</span>`:''}</button>`).join('')}</div><button class="cancel">Annuleren</button></div></div>`;
+ mo.querySelector('.cancel').onclick=()=>mo.innerHTML='';
+ mo.querySelector('.sheet').onclick=e=>{if(e.target.classList.contains('sheet'))mo.innerHTML=''};
+ mo.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{
+  const e={t:Date.now(),p,d:b.dataset.d};S.log.push(e);save();mo.innerHTML='';render();
+  toast(`${esc(S.names[p])}: ${esc(dName(e.d))} gestreept`,()=>{const i=S.log.lastIndexOf(e);if(i>-1)S.log.splice(i,1);save();render()});
+ });
+}
+let tt;
+function toast(msg,undo){const t=document.getElementById('toast');t.style.display='flex';
+ t.innerHTML=`<span>${msg}</span><button>Ongedaan maken</button>`;
+ t.querySelector('button').onclick=()=>{undo();t.style.display='none'};
+ clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',6000)}
+
+function over(m){const c=counts();
+ const th=S.drinks.map(d=>`<th>${esc(d.name)}${d.active===false?' (inactief)':''}</th>`).join('');
+ const rows=S.names.map((n,i)=>`<tr><td>${esc(n)}</td>${S.drinks.map(d=>`<td>${fn(c[i][d.id]||0)}</td>`).join('')}<td>${nl(total(c[i]))}</td></tr>`).join('');
+ const tot=S.drinks.map(d=>c.reduce((a,x)=>a+(x[d.id]||0),0));
+ const all=c.reduce((a,x)=>a+total(x),0);
+ const since=new Date(S.since).toLocaleDateString('nl-NL',{day:'numeric',month:'long',year:'numeric'});
+ m.innerHTML=`<p class="mute">Geteld sinds ${since}.</p><div class="wrap"><table><thead><tr><th>Naam</th>${th}<th>Bedrag</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td>Totaal</td>${tot.map(n=>`<td>${fn(n)}</td>`).join('')}<td>${nl(all)}</td></tr></tfoot></table></div>
+ <h3>Laatste streepjes</h3><div class="log">${logRows().map(l=>`<div><span>${new Date(l.t).toLocaleString('nl-NL',{weekday:'short',hour:'2-digit',minute:'2-digit'})} · ${l.g?'Groep ('+l.n+' pers.)':esc(S.names[l.p]||'?')} · ${esc(dName(l.d))}</span><button class="btn small danger" data-t="${l.g||l.t}">Verwijder</button></div>`).join('')||'<p class="mute">Nog niets gestreept.</p>'}</div>`;
+ m.querySelectorAll('.log button').forEach(b=>b.onclick=()=>{S.log=S.log.filter(l=>(l.g||l.t)!=b.dataset.t);save();render()});
+}
+
+function makeCsv(){var c=counts();return ['Naam;'+S.drinks.map(function(d){return d.name}).join(';')+';Bedrag'].concat(S.names.map(function(n,i){return n+';'+S.drinks.map(function(d){return fn(c[i][d.id]||0)}).join(';')+';'+total(c[i]).toFixed(2).replace('.',',')})).join('\n')}
+function doReset(){if(S.log.length){S.archive=(S.archive||[]).concat([{t:Date.now(),since:S.since,csv:makeCsv()}]).slice(-10)}S.log=[];S.since=Date.now();save()}
+function send(){var msg=document.getElementById('sendmsg');
+ if(!S.hook){msg.textContent='Vul eerst de Google-koppeling in.';return}
+ if(!S.log.length){msg.textContent='Er zijn geen streepjes om te versturen.';return}
+ msg.textContent='Versturen...';
+ var x=new XMLHttpRequest();x.open('POST',S.hook);x.setRequestHeader('Content-Type','text/plain;charset=utf-8');
+ x.onload=function(){var ok=false;try{ok=JSON.parse(x.responseText).ok===true}catch(e){}
+  if(ok){doReset();msg.textContent='Verstuurd naar Drive en mail. De streepjes zijn gereset.';setTimeout(render,2500)}
+  else msg.textContent='Het script meldde een fout. Er is niets gewist.'};
+ x.onerror=function(){msg.innerHTML='Geen bevestiging ontvangen. Kijk of de lijst in Drive of je mail staat. <button class="btn small" id="force">Ja, aangekomen: reset</button>';document.getElementById('force').onclick=function(){doReset();render()}};
+ x.send(JSON.stringify({csv:makeCsv(),since:S.since}))}
+function beheer(m){
+ if(!unlocked){
+  m.innerHTML=`<div class="pin"><h2>Beheer</h2><input id="pin" type="password" inputmode="numeric" placeholder="Pincode"><button class="btn fill" id="ok">Openen</button><p class="mute" id="err"></p></div>`;
+  const go=()=>{if(document.getElementById('pin').value===S.pin){unlocked=true;render()}else document.getElementById('err').textContent='Pincode klopt niet.'};
+  document.getElementById('ok').onclick=go;document.getElementById('pin').onkeydown=e=>{if(e.key==='Enter')go()};return}
+ m.innerHTML=`<h3 style="margin-top:0">Namen</h3>${S.names.map((n,i)=>`<div class="row"><input data-n="${i}" value="${esc(n)}"></div>`).join('')}
+ <h3>Drankjes en prijzen</h3><p class="mute">Zet een leeg fust op inactief: je kunt dan niet meer strepen, maar de streepjes blijven staan. Met Weg verdwijnt ook de naam uit het overzicht.</p>${S.drinks.map((d,i)=>`<div class="row"><input data-dn="${i}" value="${esc(d.name)}"><input class="p" data-dp="${i}" inputmode="decimal" value="${String(d.price).replace('.',',')}"><button class="btn small" data-da="${i}">${d.active===false?'Inactief':'Actief'}</button><button class="btn small danger" data-dx="${i}">Weg</button></div>`).join('')}
+ <button class="btn small" id="add">Drankje toevoegen</button>
+ <h3>Verrekenen</h3><p class="mute">Kopieer eerst de lijst (open in Excel of Sheets), reken af en reset daarna.</p>
+ <button class="btn fill" id="exp">Lijst tonen en kopiëren</button><div id="expo"></div><button class="btn fill" id="send" style="margin-top:12px">Verstuur naar Drive en reset</button><div id="sendmsg" class="mute" style="margin-top:8px"></div><h3>Google-koppeling</h3><div class="row"><input id="hook" placeholder="Plak hier de Web-app-URL" value="${esc(S.hook||'')}"><button class="btn small" id="sh">Opslaan</button></div>
+ <h3>Pincode</h3><div class="row"><input id="np" inputmode="numeric" placeholder="Nieuwe pincode"><button class="btn small" id="sp">Opslaan</button></div>
+ <h3>Archief</h3>${(S.archive||[]).slice().reverse().map((a,i)=>`<div class="row"><span>${new Date(a.t).toLocaleDateString('nl-NL')}</span><button class="btn small" data-ar="${S.archive.length-1-i}">Toon</button></div>`).join('')||'<p class="mute">Nog leeg.</p>'}<div id="arbox"></div><h3>Reset</h3><button class="btn danger" id="reset">Alle streepjes wissen</button><div style="height:40px"></div>`;
+ m.querySelectorAll('[data-n]').forEach(i=>i.onchange=()=>{S.names[+i.dataset.n]=i.value||'Persoon '+(+i.dataset.n+1);save()});
+ m.querySelectorAll('[data-dn]').forEach(i=>i.onchange=()=>{S.drinks[+i.dataset.dn].name=i.value||'Drankje';save()});
+ m.querySelectorAll('[data-dp]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value.replace(',','.'));S.drinks[+i.dataset.dp].price=isNaN(v)?0:v;save()});
+ m.querySelectorAll('[data-dx]').forEach(b=>b.onclick=()=>{if(S.drinks.length>1){S.drinks.splice(+b.dataset.dx,1);save();render()}});
+ m.querySelectorAll('[data-da]').forEach(b=>b.onclick=()=>{const d=S.drinks[+b.dataset.da];d.active=d.active===false;save();render()});
+ m.querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>{const e=document.getElementById('arbox');e.innerHTML='<textarea readonly></textarea>';e.firstChild.value=S.archive[+b.dataset.ar].csv});
+ document.getElementById('sh').onclick=()=>{S.hook=document.getElementById('hook').value.trim();save();document.getElementById('sendmsg').textContent='Koppeling opgeslagen.'};
+ document.getElementById('send').onclick=send;
+ document.getElementById('add').onclick=()=>{S.drinks.push({id:'d'+Date.now(),name:'Nieuw drankje',price:1});save();render()};
+ document.getElementById('sp').onclick=()=>{const v=document.getElementById('np').value.trim();if(v){S.pin=v;save();document.getElementById('np').value='';document.getElementById('np').placeholder='Pincode gewijzigd'}};
+ document.getElementById('exp').onclick=()=>{const c=counts();
+  const csv=makeCsv();
+  const e=document.getElementById('expo');e.innerHTML='<textarea readonly></textarea>';const ta=e.firstChild;ta.value=csv;ta.select();
+  try{navigator.clipboard.writeText(csv)}catch(x){}};
+ document.getElementById('reset').onclick=()=>{const mo=document.getElementById('modal');
+  mo.innerHTML=`<div class="sheet"><div class="panel"><h2>Alles wissen?</h2><p>Alle streepjes gaan weg. Heb je de lijst al gekopieerd?</p><div class="drinks"><button id="no">Nee, terug</button><button class="danger" id="yes" style="background:transparent;border-color:var(--bad);color:var(--bad)">Ja, wis alles</button></div></div></div>`;
+  document.getElementById('no').onclick=()=>mo.innerHTML='';
+  document.getElementById('yes').onclick=()=>{doReset();mo.innerHTML='';render()}};
+}
+render();
+</script>
+</body>
+</html>
